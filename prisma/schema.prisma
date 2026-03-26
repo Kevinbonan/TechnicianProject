@@ -1,0 +1,555 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENT
+  PROFESSIONAL
+  ADMIN
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum UrgencyLevel {
+  LOW
+  NORMAL
+  URGENT
+}
+
+enum ServiceRequestVisibility {
+  DIRECT
+  BROADCAST
+}
+
+enum ServiceRequestStatus {
+  DRAFT
+  PUBLISHED
+  UNDER_ANALYSIS
+  QUOTES_RECEIVED
+  QUOTE_ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  EXPIRED
+}
+
+enum RecipientStatus {
+  NOTIFIED
+  VIEWED
+  RESPONDED
+  DECLINED
+  EXPIRED
+}
+
+enum MatchMode {
+  DIRECT
+  BROADCAST
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+}
+
+enum MediaStatus {
+  PENDING
+  READY
+  REJECTED
+}
+
+enum QuoteType {
+  RAPID_ESTIMATE
+  DETAILED_QUOTE
+  SITE_VISIT_PROPOSAL
+}
+
+enum QuoteStatus {
+  DRAFT
+  SENT
+  VIEWED
+  ACCEPTED
+  DECLINED
+  EXPIRED
+  WITHDRAWN
+}
+
+enum ConversationStatus {
+  OPEN
+  ARCHIVED
+}
+
+enum MessageAttachmentType {
+  IMAGE
+  FILE
+}
+
+enum NotificationType {
+  NEW_REQUEST
+  NEW_QUOTE
+  QUOTE_ACCEPTED
+  NEW_MESSAGE
+  REQUEST_STATUS_CHANGED
+  REVIEW_RECEIVED
+  ADMIN_ALERT
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  BOTH
+}
+
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+  FLAGGED
+}
+
+enum AdminActionType {
+  APPROVE_PRO
+  SUSPEND_USER
+  MODERATE_MEDIA
+  MODERATE_REVIEW
+  FEATURE_PRO
+  UPDATE_CATEGORY
+}
+
+enum ProfessionalApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model User {
+  id                       String             @id @default(cuid())
+  role                     Role
+  status                   UserStatus         @default(PENDING)
+  email                    String             @unique
+  passwordHash             String
+  phone                    String?
+  firstName                String?
+  lastName                 String?
+  isEmailVerified          Boolean            @default(false)
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+  clientProfile            ClientProfile?
+  professionalProfile      ProfessionalProfile?
+  addresses                Address[]
+  accounts                 Account[]
+  sessions                 Session[]
+  serviceRequests          ServiceRequest[]   @relation("ClientRequests")
+  uploadedMedia            ServiceRequestMedia[]
+  messages                 Message[]          @relation("MessageSender")
+  notifications            Notification[]
+  conversationsAsClient    Conversation[]     @relation("ConversationClient")
+  reviewsWritten           Review[]           @relation("ClientReviews")
+  adminActions             AdminAction[]      @relation("AdminActor")
+  adminActionsTarget       AdminAction[]      @relation("AdminTargetUser")
+  favoriteProfessionals    FavoriteProfessional[] @relation("ClientFavorites")
+}
+
+model ClientProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  preferredContact  String?
+  marketingOptIn    Boolean  @default(false)
+  defaultAddressId  String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  defaultAddress    Address? @relation("ClientDefaultAddress", fields: [defaultAddressId], references: [id], onDelete: SetNull)
+}
+
+model ProfessionalProfile {
+  id                      String                    @id @default(cuid())
+  userId                  String                    @unique
+  slug                    String                    @unique
+  businessName            String
+  legalName               String?
+  siret                   String                    @unique
+  bio                     String?
+  yearsExperience         Int?                      @default(0)
+  hourlyRate              Decimal?                  @db.Decimal(10, 2)
+  minPrice                Decimal?                  @db.Decimal(10, 2)
+  maxPrice                Decimal?                  @db.Decimal(10, 2)
+  isApproved              Boolean                   @default(false)
+  approvalStatus          ProfessionalApprovalStatus @default(PENDING)
+  responseTimeHours       Int?                      @default(24)
+  availableForNewRequests Boolean                   @default(true)
+  businessAddressId       String?
+  averageRating           Decimal?                  @db.Decimal(3, 2)
+  reviewCount             Int                       @default(0)
+  featuredRank            Int?
+  createdAt               DateTime                  @default(now())
+  updatedAt               DateTime                  @updatedAt
+  user                    User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  businessAddress         Address?                  @relation("ProfessionalBusinessAddress", fields: [businessAddressId], references: [id], onDelete: SetNull)
+  categories              ProfessionalCategory[]
+  serviceAreas            ProfessionalServiceArea[]
+  portfolioItems          ProfessionalPortfolioItem[]
+  availabilities          Availability[]
+  requestsReceived        ServiceRequest[]          @relation("TargetProfessional")
+  requestRecipients       ServiceRequestRecipient[]
+  quotes                  Quote[]
+  conversations           Conversation[]            @relation("ConversationProfessional")
+  reviews                 Review[]                  @relation("ProfessionalReviews")
+  favoritedByClients      FavoriteProfessional[]    @relation("ProfessionalFavorites")
+}
+
+model Category {
+  id               String                 @id @default(cuid())
+  name             String
+  slug             String                 @unique
+  description      String?
+  icon             String?
+  isActive         Boolean                @default(true)
+  sortOrder        Int                    @default(0)
+  parentId         String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  parent           Category?              @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children         Category[]             @relation("CategoryHierarchy")
+  serviceRequests  ServiceRequest[]
+  professionals    ProfessionalCategory[]
+}
+
+model ProfessionalCategory {
+  id             String              @id @default(cuid())
+  professionalId String
+  categoryId     String
+  createdAt      DateTime            @default(now())
+  professional   ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  category       Category            @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([professionalId, categoryId])
+}
+
+model ProfessionalServiceArea {
+  id             String              @id @default(cuid())
+  professionalId String
+  city           String
+  postalCode     String
+  department     String?
+  radiusKm       Int                 @default(20)
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  professional   ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@index([postalCode, city])
+}
+
+model ProfessionalPortfolioItem {
+  id             String              @id @default(cuid())
+  professionalId String
+  title          String
+  description    String?
+  imageUrl       String
+  thumbnailUrl   String?
+  sortOrder      Int                 @default(0)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  professional   ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+}
+
+model Availability {
+  id             String              @id @default(cuid())
+  professionalId String
+  dayOfWeek      Int?
+  startTime      String
+  endTime        String
+  specificDate   DateTime?
+  isRecurring    Boolean             @default(true)
+  isAvailable    Boolean             @default(true)
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  professional   ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+}
+
+model Address {
+  id                       String               @id @default(cuid())
+  userId                   String?
+  label                    String?
+  line1                    String
+  line2                    String?
+  city                     String
+  postalCode               String
+  countryCode              String               @default("FR")
+  latitude                 Float?
+  longitude                Float?
+  instructions             String?
+  createdAt                DateTime             @default(now())
+  updatedAt                DateTime             @updatedAt
+  user                     User?                @relation(fields: [userId], references: [id], onDelete: SetNull)
+  clientDefaultFor         ClientProfile[]      @relation("ClientDefaultAddress")
+  professionalBusinessFor  ProfessionalProfile[] @relation("ProfessionalBusinessAddress")
+  serviceRequests          ServiceRequest[]
+}
+
+model ServiceRequest {
+  id                   String                    @id @default(cuid())
+  clientId             String
+  categoryId           String
+  addressId            String
+  visibility           ServiceRequestVisibility
+  targetProfessionalId String?
+  title                String
+  description          String
+  urgency              UrgencyLevel             @default(NORMAL)
+  status               ServiceRequestStatus     @default(DRAFT)
+  budgetMin            Decimal?                 @db.Decimal(10, 2)
+  budgetMax            Decimal?                 @db.Decimal(10, 2)
+  preferredStartDate   DateTime?
+  preferredEndDate     DateTime?
+  availabilityNotes    String?
+  citySnapshot         String
+  postalCodeSnapshot   String
+  allowMediaDownload   Boolean                  @default(false)
+  acceptedQuoteId      String?                  @unique
+  publishedAt          DateTime?
+  closedAt             DateTime?
+  createdAt            DateTime                 @default(now())
+  updatedAt            DateTime                 @updatedAt
+  client               User                     @relation("ClientRequests", fields: [clientId], references: [id], onDelete: Cascade)
+  category             Category                 @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  address              Address                  @relation(fields: [addressId], references: [id], onDelete: Restrict)
+  targetProfessional   ProfessionalProfile?     @relation("TargetProfessional", fields: [targetProfessionalId], references: [id], onDelete: SetNull)
+  acceptedQuote        Quote?                   @relation("AcceptedQuote", fields: [acceptedQuoteId], references: [id], onDelete: SetNull)
+  media                ServiceRequestMedia[]
+  recipients           ServiceRequestRecipient[]
+  quotes               Quote[]                  @relation("RequestQuotes")
+  conversations        Conversation[]
+  reviews              Review[]
+  adminActions         AdminAction[]
+
+  @@index([categoryId, status, visibility, createdAt])
+}
+
+model ServiceRequestRecipient {
+  id              String            @id @default(cuid())
+  requestId       String
+  professionalId  String
+  recipientStatus RecipientStatus   @default(NOTIFIED)
+  matchedBy       MatchMode
+  notifiedAt      DateTime          @default(now())
+  viewedAt        DateTime?
+  respondedAt     DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  request         ServiceRequest    @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  professional    ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, professionalId])
+  @@index([professionalId, recipientStatus])
+}
+
+model ServiceRequestMedia {
+  id            String          @id @default(cuid())
+  requestId     String
+  uploaderId    String
+  type          MediaType
+  status        MediaStatus     @default(PENDING)
+  storageKey    String
+  url           String
+  thumbnailUrl  String?
+  fileName      String
+  mimeType      String
+  size          Int
+  width         Int?
+  height        Int?
+  durationSec   Int?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  request       ServiceRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  uploader      User            @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  adminActions  AdminAction[]
+}
+
+model Quote {
+  id                     String             @id @default(cuid())
+  requestId              String
+  professionalId         String
+  type                   QuoteType
+  status                 QuoteStatus        @default(DRAFT)
+  currency               String             @default("EUR")
+  subtotalAmount         Decimal            @db.Decimal(10, 2)
+  taxAmount              Decimal            @db.Decimal(10, 2)
+  travelFee              Decimal            @db.Decimal(10, 2)
+  totalAmount            Decimal            @db.Decimal(10, 2)
+  message                String?
+  validUntil             DateTime?
+  estimatedStartDate     DateTime?
+  estimatedDurationHours Int?
+  visitRequired          Boolean            @default(false)
+  sentAt                 DateTime?
+  acceptedAt             DateTime?
+  declinedAt             DateTime?
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  request                ServiceRequest     @relation("RequestQuotes", fields: [requestId], references: [id], onDelete: Cascade)
+  professional           ProfessionalProfile @relation(fields: [professionalId], references: [id], onDelete: Cascade)
+  acceptedForRequest     ServiceRequest?    @relation("AcceptedQuote")
+  items                  QuoteItem[]
+  reviews                Review[]
+
+  @@index([requestId, professionalId, status])
+}
+
+model QuoteItem {
+  id          String   @id @default(cuid())
+  quoteId     String
+  label       String
+  description String?
+  quantity    Decimal  @db.Decimal(10, 2)
+  unit        String?
+  unitPrice   Decimal  @db.Decimal(10, 2)
+  lineTotal   Decimal  @db.Decimal(10, 2)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  quote       Quote    @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+}
+
+model Conversation {
+  id             String             @id @default(cuid())
+  requestId      String
+  clientId       String
+  professionalId String
+  status         ConversationStatus @default(OPEN)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  request        ServiceRequest     @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  client         User               @relation("ConversationClient", fields: [clientId], references: [id], onDelete: Cascade)
+  professional   ProfessionalProfile @relation("ConversationProfessional", fields: [professionalId], references: [id], onDelete: Cascade)
+  messages       Message[]
+
+  @@unique([requestId, clientId, professionalId])
+  @@index([requestId, professionalId])
+}
+
+model Message {
+  id             String                 @id @default(cuid())
+  conversationId String
+  senderId       String
+  content        String
+  attachmentUrl  String?
+  attachmentType MessageAttachmentType?
+  readAt         DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  conversation   Conversation           @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender         User                   @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id             String            @id @default(cuid())
+  requestId      String
+  quoteId        String?
+  clientId       String
+  professionalId String
+  rating         Int
+  comment        String?
+  status         ReviewStatus      @default(PUBLISHED)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  request        ServiceRequest    @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  quote          Quote?            @relation(fields: [quoteId], references: [id], onDelete: SetNull)
+  client         User              @relation("ClientReviews", fields: [clientId], references: [id], onDelete: Cascade)
+  professional   ProfessionalProfile @relation("ProfessionalReviews", fields: [professionalId], references: [id], onDelete: Cascade)
+  adminActions   AdminAction[]
+
+  @@unique([requestId, clientId, professionalId])
+  @@index([professionalId, status])
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  type      NotificationType
+  channel   NotificationChannel @default(IN_APP)
+  title     String
+  body      String
+  link      String?
+  data      Json?
+  isRead    Boolean             @default(false)
+  readAt    DateTime?
+  sentAt    DateTime?
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AdminAction {
+  id             String           @id @default(cuid())
+  adminId        String
+  targetUserId   String?
+  targetRequestId String?
+  targetReviewId String?
+  targetMediaId  String?
+  actionType     AdminActionType
+  reason         String?
+  metadata       Json?
+  createdAt      DateTime         @default(now())
+  admin          User             @relation("AdminActor", fields: [adminId], references: [id], onDelete: Cascade)
+  targetUser     User?            @relation("AdminTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetRequest  ServiceRequest?  @relation(fields: [targetRequestId], references: [id], onDelete: SetNull)
+  targetReview   Review?          @relation(fields: [targetReviewId], references: [id], onDelete: SetNull)
+  targetMedia    ServiceRequestMedia? @relation(fields: [targetMediaId], references: [id], onDelete: SetNull)
+}
+
+model FavoriteProfessional {
+  id             String              @id @default(cuid())
+  clientId       String
+  professionalId String
+  createdAt      DateTime            @default(now())
+  client         User                @relation("ClientFavorites", fields: [clientId], references: [id], onDelete: Cascade)
+  professional   ProfessionalProfile @relation("ProfessionalFavorites", fields: [professionalId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, professionalId])
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String? @db.Text
+  access_token       String? @db.Text
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String? @db.Text
+  session_state      String?
+  refresh_token_expires_in Int?
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
